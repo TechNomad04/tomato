@@ -10,11 +10,7 @@ import (
 	"tomato/models"
 )
 
-var (
-	ErrUsernameTaken = errors.New("username already exists")
-	ErrEmailTaken    = errors.New("email already exists")
-	ErrDuplicateUser = errors.New("username or email already exists")
-)
+var ErrEmailTaken = errors.New("email already exists")
 
 type UserRepository struct {
 	DB *pgxpool.Pool
@@ -42,28 +38,25 @@ func (r *UserRepository) CreateUser(ctx context.Context, user *models.User) erro
 
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		switch pgErr.ConstraintName {
-		case "users_username_key", "users_username_unique":
-			return ErrUsernameTaken
-		case "users_email_key", "users_email_unique":
+		if pgErr.ConstraintName == "users_email_key" ||
+			pgErr.ConstraintName == "users_email_unique" ||
+			pgErr.ConstraintName == "users_email_lower_unique" {
 			return ErrEmailTaken
-		default:
-			return ErrDuplicateUser
 		}
 	}
 
 	return err
 }
 
-func (r *UserRepository) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
+func (r *UserRepository) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
 	query := `
 		SELECT id, username, email, password_hash, role, created_at
 		FROM users
-		WHERE username = $1
+		WHERE LOWER(email) = LOWER($1)
 	`
 
 	var user models.User
-	err := r.DB.QueryRow(ctx, query, username).Scan(
+	err := r.DB.QueryRow(ctx, query, email).Scan(
 		&user.ID,
 		&user.Username,
 		&user.Email,

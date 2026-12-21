@@ -16,7 +16,7 @@ import (
 )
 
 var (
-	ErrInvalidCredentials = errors.New("invalid username or password")
+	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrInvalidRole        = errors.New("invalid role")
 	ErrPasswordTooLong    = errors.New("password must not exceed 72 bytes")
 )
@@ -26,13 +26,14 @@ type AuthController struct {
 	UserRepo  *repositories.UserRepository
 }
 
-func (a *AuthController) Login(ctx context.Context, username, password string) (string, error) {
-	username = strings.TrimSpace(username)
+func (a *AuthController) Login(ctx context.Context, email, password string) (string, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+
 	if len(password) > 72 {
 		return "", ErrInvalidCredentials
 	}
 
-	user, err := a.UserRepo.GetUserByUsername(ctx, username)
+	user, err := a.UserRepo.GetUserByEmail(ctx, email)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrInvalidCredentials
 	}
@@ -40,11 +41,15 @@ func (a *AuthController) Login(ctx context.Context, username, password string) (
 		return "", err
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+	if err := bcrypt.CompareHashAndPassword(
+		[]byte(user.PasswordHash),
+		[]byte(password),
+	); err != nil {
 		return "", ErrInvalidCredentials
 	}
 
 	now := time.Now()
+
 	claims := &models.Claims{
 		UserID: user.ID,
 		Role:   user.Role,
@@ -56,10 +61,14 @@ func (a *AuthController) Login(ctx context.Context, username, password string) (
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+
 	return token.SignedString(a.JWTSecret)
 }
 
-func (a *AuthController) Register(ctx context.Context, username, email, password, role string) (*models.User, error) {
+func (a *AuthController) Register(
+	ctx context.Context,
+	username, email, password, role string,
+) (*models.User, error) {
 	username = strings.TrimSpace(username)
 	email = strings.ToLower(strings.TrimSpace(email))
 	role = strings.ToLower(strings.TrimSpace(role))
@@ -74,7 +83,10 @@ func (a *AuthController) Register(ctx context.Context, username, email, password
 		return nil, ErrPasswordTooLong
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword(
+		[]byte(password),
+		bcrypt.DefaultCost,
+	)
 	if err != nil {
 		return nil, err
 	}

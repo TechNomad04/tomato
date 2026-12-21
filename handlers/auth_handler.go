@@ -1,3 +1,4 @@
+
 package handlers
 
 import (
@@ -23,7 +24,7 @@ type RegisterRequest struct {
 }
 
 type LoginRequest struct {
-	Username string `json:"username" validate:"required,min=3,max=30"`
+	Email    string `json:"email" validate:"required,email,max=255"`
 	Password string `json:"password" validate:"required"`
 }
 
@@ -31,21 +32,28 @@ var validate = validator.New()
 
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req LoginRequest
+
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
 		return
 	}
+
 	if err := validate.Struct(req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Input validation failed"})
 		return
 	}
 
-	token, err := h.AuthController.Login(c.Request.Context(), req.Username, req.Password)
+	token, err := h.AuthController.Login(
+		c.Request.Context(),
+		req.Email,
+		req.Password,
+	)
 	if err != nil {
 		if errors.Is(err, controllers.ErrInvalidCredentials) {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid username or password"})
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid email or password"})
 			return
 		}
+
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not log in"})
 		return
 	}
@@ -55,10 +63,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 func (h *AuthHandler) Register(c *gin.Context) {
 	var req RegisterRequest
+
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
 		return
 	}
+
 	if err := validate.Struct(req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid input"})
 		return
@@ -76,12 +86,10 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		case errors.Is(err, controllers.ErrInvalidRole),
 			errors.Is(err, controllers.ErrPasswordTooLong):
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		case errors.Is(err, repositories.ErrUsernameTaken):
-			c.JSON(http.StatusConflict, gin.H{"error": "Username already exists"})
+
 		case errors.Is(err, repositories.ErrEmailTaken):
 			c.JSON(http.StatusConflict, gin.H{"error": "Email already exists"})
-		case errors.Is(err, repositories.ErrDuplicateUser):
-			c.JSON(http.StatusConflict, gin.H{"error": "Username or email already exists"})
+
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not register user"})
 		}
