@@ -1,35 +1,33 @@
 package config
 
 import (
-    "log"
-    "os"
+	"log"
+	"os"
 
-    "github.com/joho/godotenv"
+	"github.com/joho/godotenv"
 )
 
 type Config struct {
-    JWTSecret   []byte
-    DatabaseURL string
+	JWTSecret   []byte
+	DatabaseURL string
 }
 
 func LoadConfig() *Config {
-    if err := godotenv.Load(); err != nil {
-        log.Fatal("Error loading .env:", err)
-    }
+	// .env is optional: production environments can inject variables directly.
+	_ = godotenv.Load()
 
-    jwtSecret := os.Getenv("JWT_SECRET")
-    databaseURL := os.Getenv("DATABASE_URL")
+	jwtSecret := os.Getenv("JWT_SECRET")
+	databaseURL := os.Getenv("DATABASE_URL")
 
-    if jwtSecret == "" {
-        log.Fatal("JWT_SECRET is not configured")
-    }
+	if len(jwtSecret) < 32 {
+		log.Fatal("JWT_SECRET must contain at least 32 characters")
+	}
+	if databaseURL == "" {
+		log.Fatal("DATABASE_URL is not configured")
+	}
 
-    if databaseURL == "" {
-        log.Fatal("DATABASE_URL is not configured")
-    }
-
-    return &Config{
-        JWTSecret:   []byte(jwtSecret),
-        DatabaseURL: databaseURL,
-    }
+	return &Config{
+		JWTSecret:   []byte(jwtSecret),
+		DatabaseURL: databaseURL,
+	}
 }

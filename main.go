@@ -1,40 +1,35 @@
 package main
 
 import (
-    "log"
+	"log"
 
-    "github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin"
 
-    "tomato/config"
-    "tomato/controllers"
-    "tomato/database"
-    "tomato/handlers"
-    "tomato/routes"
+	"tomato/config"
+	"tomato/controllers"
+	"tomato/database"
+	"tomato/handlers"
+	"tomato/repositories"
+	"tomato/routes"
 )
 
 func main() {
-    cfg := config.LoadConfig()
+	cfg := config.LoadConfig()
 
-    db := database.Connect(cfg.DatabaseURL)
-    defer db.Close()
+	db := database.Connect(cfg.DatabaseURL)
+	defer db.Close()
 
-    authController := &controllers.AuthController{
-        JWTSecret: cfg.JWTSecret,
-    }
+	userRepo := &repositories.UserRepository{DB: db}
+	authController := &controllers.AuthController{
+		JWTSecret: cfg.JWTSecret,
+		UserRepo:  userRepo,
+	}
+	authHandler := &handlers.AuthHandler{AuthController: authController}
 
-    authHandler := &handlers.AuthHandler{
-        AuthController: authController,
-    }
+	r := gin.Default()
+	routes.SetupRoutes(r, authHandler, cfg.JWTSecret)
 
-    r := gin.Default()
-
-    routes.SetupRoutes(
-        r,
-        authHandler,
-        cfg.JWTSecret,
-    )
-
-    if err := r.Run(":8080"); err != nil {
-        log.Fatal(err)
-    }
+	if err := r.Run(":8080"); err != nil {
+		log.Fatal(err)
+	}
 }

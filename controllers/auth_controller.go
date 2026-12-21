@@ -1,70 +1,94 @@
 package controllers
 
 import (
-    "errors"
-    "time"
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
 
-    "github.com/golang-jwt/jwt/v5"
-    "golang.org/x/crypto/bcrypt"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/crypto/bcrypt"
 
-    "tomato/models"
+	"tomato/models"
+	"tomato/repositories"
+)
+
+var (
+	ErrInvalidCredentials = errors.New("invalid username or password")
+	ErrInvalidRole        = errors.New("invalid role")
+	ErrPasswordTooLong    = errors.New("password must not exceed 72 bytes")
 )
 
 type AuthController struct {
-    JWTSecret []byte
+	JWTSecret []byte
+	UserRepo  *repositories.UserRepository
 }
 
-var users = map[string]models.User{
-    "alice": {
-        Username: "alice",
-        PasswordHash: mustHash("password123"),
-        Role: "admin",
-    },
-    "bob": {
-        Username: "bob",
-        PasswordHash: mustHash("password456"),
-        Role: "customer",
-    },
+func (a *AuthController) Login(ctx context.Context, username, password string) (string, error) {
+	username = strings.TrimSpace(username)
+	if len(password) > 72 {
+		return "", ErrInvalidCredentials
+	}
+
+	user, err := a.UserRepo.GetUserByUsername(ctx, username)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrInvalidCredentials
+	}
+	if err != nil {
+		return "", err
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+		return "", ErrInvalidCredentials
+	}
+
+	now := time.Now()
+	claims := &models.Claims{
+		UserID: user.ID,
+		Role:   user.Role,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   strconv.FormatInt(user.ID, 10),
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
+		},
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString(a.JWTSecret)
 }
 
-func mustHash(password string) string {
-    hash, err := bcrypt.GenerateFromPassword(
-        []byte(password),
-        bcrypt.DefaultCost,
-    )
-    if err != nil {
-        panic(err)
-    }
-    return string(hash)
-}
+func (a *AuthController) Register(ctx context.Context, username, email, password, role string) (*models.User, error) {
+	username = strings.TrimSpace(username)
+	email = strings.ToLower(strings.TrimSpace(email))
+	role = strings.ToLower(strings.TrimSpace(role))
 
-func (a *AuthController) Login(username, password string) (string, error) {
-    user, exists := users[username]
-    if !exists {
-        return "", errors.New("invalid credentials")
-    }
+	switch role {
+	case "customer", "restaurant", "rider":
+	default:
+		return nil, ErrInvalidRole
+	}
 
-    err := bcrypt.CompareHashAndPassword(
-        []byte(user.PasswordHash),
-        []byte(password),
-    )
-    if err != nil {
-        return "", errors.New("invalid credentials")
-    }
+	if len(password) > 72 {
+		return nil, ErrPasswordTooLong
+	}
 
-    claims := &models.Claims{
-        UserId: username,
-        Role: user.Role,
-        RegisteredClaims: jwt.RegisteredClaims{
-            ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
-            IssuedAt: jwt.NewNumericDate(time.Now()),
-        },
-    }
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, err
+	}
 
-    token := jwt.NewWithClaims(
-        jwt.SigningMethodHS256,
-        claims,
-    )
+	user := &models.User{
+		Username:     username,
+		Email:        email,
+		PasswordHash: string(hash),
+		Role:         role,
+	}
 
-    return token.SignedString(a.JWTSecret)
+	if err := a.UserRepo.CreateUser(ctx, user); err != nil {
+		return nil, err
+	}
+
+	return user, nil
 }
