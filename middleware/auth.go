@@ -12,16 +12,14 @@ import (
 
 func AuthMiddleware(secret []byte) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		authHeader := c.GetHeader("Authorization")
-		if !strings.HasPrefix(authHeader, "Bearer ") {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Authorization header missing or invalid"})
+		tokenString := extractToken(c)
+		if tokenString == "" {
+			c.JSON(http.StatusUnauthorized, models.NewErrorResponse("unauthorized", "Authorization header missing or invalid"))
 			c.Abort()
 			return
 		}
 
-		tokenString := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 		claims := &models.Claims{}
-
 		token, err := jwt.ParseWithClaims(
 			tokenString,
 			claims,
@@ -32,7 +30,7 @@ func AuthMiddleware(secret []byte) gin.HandlerFunc {
 		)
 
 		if err != nil || token == nil || !token.Valid {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or expired token"})
+			c.JSON(http.StatusUnauthorized, models.NewErrorResponse("unauthorized", "Invalid or expired token"))
 			c.Abort()
 			return
 		}
@@ -40,4 +38,15 @@ func AuthMiddleware(secret []byte) gin.HandlerFunc {
 		c.Set("user", claims)
 		c.Next()
 	}
+}
+
+func extractToken(c *gin.Context) string {
+	authHeader := c.GetHeader("Authorization")
+	if strings.HasPrefix(authHeader, "Bearer ") {
+		return strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+	}
+	if q := strings.TrimSpace(c.Query("token")); q != "" {
+		return q
+	}
+	return ""
 }
